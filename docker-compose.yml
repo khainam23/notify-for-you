@@ -6,5 +6,5 @@ services:
     env_file:
       /home/notify-for-you/env/.env
     volumes:
-      - ./db:/db
+      - ./db:/usr/src/app/db
     restart: unless-stopped

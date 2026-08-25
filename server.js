@@ -24,6 +24,7 @@ const path = require("path");
 const { checkDomain, sendTelegram, sendDiscord, sendGmail } = require("./index");
 const { saveMonitor, getAllMonitors } = require("./db");
 const { startMonitor } = require("./monitor");
+const { getClientIp, detectLang } = require("./geo");
 
 const PORT = process.env.PORT || 3002;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -53,6 +54,14 @@ const server = http.createServer(async (req, res) => {
 
     const reqUrl = req.url.split("?")[0];
 
+    // API Route: Trả về ngôn ngữ theo vị trí IP người truy cập (VN -> vi, khác -> en)
+    if (req.method === "GET" && reqUrl === "/api/geo") {
+        // Cho phép ép ngôn ngữ để test: /api/geo?lang=en
+        const lang = await detectLang(getClientIp(req));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ lang }));
+    }
+
     // API Route: Check Domain & Record into SQLite
     if (req.method === "POST" && reqUrl === "/api/check-domain") {
         let body = "";
@@ -70,6 +79,9 @@ const server = http.createServer(async (req, res) => {
                 // Perform real domain check using Uptime engine logic
                 const result = await checkDomain(url);
 
+                // Ngôn ngữ theo vị trí IP người đăng ký (VN -> vi, khác -> en)
+                const lang = await detectLang(getClientIp(req));
+
                 // Save or update monitor entry into SQLite database
                 try {
                     await saveMonitor({
@@ -79,6 +91,7 @@ const server = http.createServer(async (req, res) => {
                         status: result.status,
                         statusCode: result.statusCode,
                         ping: result.ping,
+                        lang,
                     });
                 } catch (dbErr) {
                     console.error("[SQLite Save Error]", dbErr.message);

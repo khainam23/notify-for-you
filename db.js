@@ -77,7 +77,7 @@ function initDb() {
 function saveMonitor(data) {
     const db = getDbConnection();
     return new Promise((resolve, reject) => {
-        let { url, channel, destination, status, statusCode, ping } = data;
+        let { url, channel, destination, status, statusCode, ping, lang } = data;
 
         // 1. Nếu KHÔNG có destination -> Không lưu vào SQLite DB
         if (!destination || destination.trim() === "") {
@@ -91,6 +91,7 @@ function saveMonitor(data) {
         const newChannelObj = {
             type: channel || "telegram",
             destination: destination.trim(),
+            lang: lang || "en",
             addedAt: new Date().toISOString()
         };
 

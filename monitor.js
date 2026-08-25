@@ -55,33 +55,45 @@ async function runOnce() {
     }
 }
 
-function buildEmailHtml(url, result) {
-    const when = new Date().toLocaleString("vi-VN");
+function buildEmailHtml(url, result, lang) {
+    const when = new Date().toLocaleString(lang === "vi" ? "vi-VN" : "en-US");
+    const t = lang === "vi" ? {
+        title: "🔴 Website đang gặp sự cố",
+        intro: 'Hệ thống Notify247 phát hiện website của bạn <b>không truy cập được</b>:',
+        website: "Website", statusL: "Trạng thái", code: "Mã lỗi", detail: "Chi tiết", time: "Thời gian",
+        retry: `Đã tự động thử lại ${RETRY_COUNT} lần cách ${RETRY_DELAY / 1000}s trước khi gửi cảnh báo này.`,
+        svcDesc: 'Đừng để website "chết" âm thầm mất khách! <b>DevOps Pro</b> giúp bạn giám sát hạ tầng 24/7, cảnh báo tức thì, tự động hóa CI/CD và tối ưu vận hành hệ thống chuyên nghiệp.',
+        cta: "Tìm hiểu dịch vụ →",
+    } : {
+        title: "🔴 Your website is down",
+        intro: "Notify247 detected that your website is <b>unreachable</b>:",
+        website: "Website", statusL: "Status", code: "Error code", detail: "Details", time: "Time",
+        retry: `Automatically retried ${RETRY_COUNT} times ${RETRY_DELAY / 1000}s apart before sending this alert.`,
+        svcDesc: "Don't let your website fail silently and lose customers! <b>DevOps Pro</b> provides 24/7 infrastructure monitoring, instant alerts, CI/CD automation and professional operations optimization.",
+        cta: "Explore the service →",
+    };
     return `
 <div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#1f2937">
   <div style="background:#dc2626;color:#fff;padding:20px 24px;border-radius:10px 10px 0 0">
-    <h2 style="margin:0;font-size:20px">🔴 Website đang gặp sự cố</h2>
+    <h2 style="margin:0;font-size:20px">${t.title}</h2>
   </div>
   <div style="border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 10px 10px">
-    <p>Hệ thống Notify247 phát hiện website của bạn <b>không truy cập được</b>:</p>
+    <p>${t.intro}</p>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
-      <tr><td style="padding:6px 0;color:#6b7280">Website</td><td style="padding:6px 0"><b>${url}</b></td></tr>
-      <tr><td style="padding:6px 0;color:#6b7280">Trạng thái</td><td style="padding:6px 0;color:#dc2626"><b>DOWN</b></td></tr>
-      <tr><td style="padding:6px 0;color:#6b7280">Mã lỗi</td><td style="padding:6px 0">${result.statusCode || "N/A"}</td></tr>
-      <tr><td style="padding:6px 0;color:#6b7280">Chi tiết</td><td style="padding:6px 0">${result.msg}</td></tr>
-      <tr><td style="padding:6px 0;color:#6b7280">Thời gian</td><td style="padding:6px 0">${when}</td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">${t.website}</td><td style="padding:6px 0"><b>${url}</b></td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">${t.statusL}</td><td style="padding:6px 0;color:#dc2626"><b>DOWN</b></td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">${t.code}</td><td style="padding:6px 0">${result.statusCode || "N/A"}</td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">${t.detail}</td><td style="padding:6px 0">${result.msg}</td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">${t.time}</td><td style="padding:6px 0">${when}</td></tr>
     </table>
-    <p style="font-size:12px;color:#9ca3af;margin-top:8px">Đã tự động thử lại ${RETRY_COUNT} lần cách ${RETRY_DELAY / 1000}s trước khi gửi cảnh báo này.</p>
+    <p style="font-size:12px;color:#9ca3af;margin-top:8px">${t.retry}</p>
 
     <div style="margin-top:28px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:20px 24px">
       <h3 style="margin:0 0 8px;color:#0369a1;font-size:16px">🚀 DevOps Pro by Examix</h3>
-      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
-        Đừng để website "chết" âm thầm mất khách! <b>DevOps Pro</b> giúp bạn giám sát hạ tầng 24/7,
-        cảnh báo tức thì, tự động hóa CI/CD và tối ưu vận hành hệ thống chuyên nghiệp.
-      </p>
+      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">${t.svcDesc}</p>
       <a href="https://devopspro.examix.vn/"
          style="display:inline-block;background:#0284c7;color:#fff;text-decoration:none;padding:10px 20px;border-radius:8px;font-size:14px;font-weight:bold">
-        Tìm hiểu dịch vụ →
+        ${t.cta}
       </a>
       <p style="margin:12px 0 0;font-size:12px;color:#6b7280">https://devopspro.examix.vn/</p>
     </div>
@@ -101,12 +113,15 @@ async function notifyEmail(monitor, result) {
     }
 
     const provider = new SMTP();
-    const html = buildEmailHtml(monitor.url, result);
     // monitorJSON + heartbeatJSON để SMTP provider chạy nhánh templating và dùng customBody (HTML).
     const monitorJSON = { name: monitor.url, url: monitor.url, type: "http" };
     const heartbeatJSON = { status: DOWN, timezone: "Local", localDateTime: new Date().toLocaleString("vi-VN") };
 
     for (const c of emailChannels) {
+        const lang = c.lang === "vi" ? "vi" : "en";
+        const subject = lang === "vi"
+            ? `🔴 [Notify247] Website ${monitor.url} đang gặp sự cố`
+            : `🔴 [Notify247] Your website ${monitor.url} is down`;
         const notification = {
             smtpHost: process.env.SMTP_HOST || "smtp.gmail.com",
             smtpPort: parseInt(process.env.SMTP_PORT || "465"),
@@ -116,12 +131,12 @@ async function notifyEmail(monitor, result) {
             smtpFrom: process.env.SMTP_FROM || user,
             smtpTo: c.destination,
             htmlBody: true,
-            customSubject: `🔴 [Notify247] Website ${monitor.url} đang gặp sự cố`,
-            customBody: html,
+            customSubject: subject,
+            customBody: buildEmailHtml(monitor.url, result, lang),
         };
         try {
             await provider.send(notification, `Website ${monitor.url} DOWN - ${result.msg}`, monitorJSON, heartbeatJSON);
-            console.log(`[Monitor] Đã gửi email cảnh báo ${monitor.url} -> ${c.destination}`);
+            console.log(`[Monitor] Đã gửi email cảnh báo (${lang}) ${monitor.url} -> ${c.destination}`);
         } catch (e) {
             console.error(`[Monitor] Gửi email thất bại tới ${c.destination}:`, e.message);
         }

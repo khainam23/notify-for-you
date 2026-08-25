@@ -30,27 +30,44 @@ function isLocalOrPrivate(ip) {
 }
 
 /**
- * Trả về mã ngôn ngữ theo vị trí IP: VN -> "vi", còn lại -> "en".
- * IP nội bộ/localhost (dev) mặc định "vi". Lỗi tra cứu -> "en".
+ * Tra countryCode theo IP qua ip-api (fallback khi không có cf-ipcountry).
  */
-async function detectLang(ip) {
-    if (isLocalOrPrivate(ip)) {
-        console.log(`[Geo] IP '${ip}' là local/private -> vi`);
-        return "vi";
-    }
+async function lookupCountry(ip) {
+    if (isLocalOrPrivate(ip)) return null;
     if (cache.has(ip)) return cache.get(ip);
-
-    let lang = "en";
-    let cc = "?";
+    let cc = null;
     try {
         const res = await axios.get(`http://ip-api.com/json/${ip}?fields=countryCode`, { timeout: 5000 });
-        cc = res.data && res.data.countryCode;
-        if (cc === "VN") lang = "vi";
+        cc = (res.data && res.data.countryCode) || null;
     } catch (e) {
         console.warn(`[Geo] Lookup lỗi cho '${ip}': ${e.message}`);
     }
+    cache.set(ip, cc);
+    return cc;
+}
+
+/**
+ * Chọn ngôn ngữ theo vị trí người truy cập: VN -> "vi", còn lại -> "en".
+ * Ưu tiên header cf-ipcountry do Cloudflare cung cấp (chuẩn cho site sau Cloudflare,
+ * đáng tin hơn việc geolocate IP egress của WARP). Không có thì fallback ip-api.
+ * @param {object} req - request để đọc header cf-ipcountry
+ */
+async function detectLang(req) {
+    const cf = (req && req.headers && req.headers["cf-ipcountry"] || "").toUpperCase();
+    if (cf && cf !== "XX" && cf !== "T1") {
+        const lang = cf === "VN" ? "vi" : "en";
+        console.log(`[Geo] cf-ipcountry=${cf} -> ${lang}`);
+        return lang;
+    }
+
+    const ip = getClientIp(req);
+    if (isLocalOrPrivate(ip)) {
+        console.log(`[Geo] IP '${ip}' local/private -> vi`);
+        return "vi";
+    }
+    const cc = await lookupCountry(ip);
+    const lang = cc === "VN" ? "vi" : "en";
     console.log(`[Geo] IP '${ip}' countryCode=${cc} -> ${lang}`);
-    cache.set(ip, lang);
     return lang;
 }
 

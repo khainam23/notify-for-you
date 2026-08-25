@@ -24,7 +24,7 @@ const path = require("path");
 const { checkDomain, sendTelegram, sendDiscord, sendGmail } = require("./index");
 const { saveMonitor, getAllMonitors } = require("./db");
 const { startMonitor } = require("./monitor");
-const { getClientIp, detectLang } = require("./geo");
+const { detectLang } = require("./geo");
 
 const PORT = process.env.PORT || 3002;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -56,8 +56,7 @@ const server = http.createServer(async (req, res) => {
 
     // API Route: Trả về ngôn ngữ theo vị trí IP người truy cập (VN -> vi, khác -> en)
     if (req.method === "GET" && reqUrl === "/api/geo") {
-        // Cho phép ép ngôn ngữ để test: /api/geo?lang=en
-        const lang = await detectLang(getClientIp(req));
+        const lang = await detectLang(req);
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ lang }));
     }
@@ -80,7 +79,7 @@ const server = http.createServer(async (req, res) => {
                 const result = await checkDomain(url);
 
                 // Ngôn ngữ theo vị trí IP người đăng ký (VN -> vi, khác -> en)
-                const lang = await detectLang(getClientIp(req));
+                const lang = await detectLang(req);
 
                 // Save or update monitor entry into SQLite database
                 try {

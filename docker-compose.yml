@@ -1,0 +1,11 @@
+services:
+  notify-for-you:
+    image: notify-for-you:lastest
+    pull_policy: always
+    ports:
+      -3011:3011
+    env_file:
+      /home/notify-for-you/env/.env
+    volumes:
+      - ./db:/db
+    restart: unless-stopped

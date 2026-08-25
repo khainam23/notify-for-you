@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NotifyForYou - Giám sát Website 24/7 & Cảnh báo tức thì</title>
+    <meta name="description"
+        content="Hệ thống tự động giám sát domain, nhận biết sự cố sập web, phản hồi chậm và gửi thông báo tức thì qua Telegram, Discord & Email.">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <!-- Background Glow Animations -->
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+    <div class="bg-grid"></div>
+
+    <div class="app-container">
+        <!-- Top Header -->
+        <header class="header">
+            <div class="logo">
+                <div class="logo-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                </div>
+                <span class="logo-text">Notify<span class="highlight">247</span></span>
+            </div>
+            <div class="header-status">
+                <span class="pulse-dot"></span>
+                <span class="status-text">Hệ thống đang hoạt động</span>
+            </div>
+        </header>
+
+        <!-- Main Hero Section -->
+        <main class="hero-section">
+            <div class="hero-badge">
+                <span class="badge-icon">⚡</span>
+                <span>Tự động kiểm tra & Cảnh báo tức thì</span>
+            </div>
+
+            <h1 class="hero-title">
+                Nhập Domain của bạn.<br>
+                <span class="gradient-text">Chúng tôi lo phần còn lại.</span>
+            </h1>
+
+            <p class="hero-subtitle">
+                Giám sát tình trạng hoạt động 24/7, phát hiện sự cố sập trang, phản hồi chậm và nhận thông báo ngay lập
+                tức qua Telegram, Discord hoặc Email.
+            </p>
+
+            <!-- Center Domain Input Box -->
+            <div class="domain-card-container">
+                <form id="monitorForm" class="domain-form">
+                    <div class="input-wrapper">
+                        <span class="input-protocol">https://</span>
+                        <input type="text" id="domainInput" class="domain-input" placeholder="yourwebsite.com" required
+                            autocomplete="off" spellcheck="false">
+                        <button type="submit" id="submitBtn" class="btn-submit">
+                            <span class="btn-text">Giám sát ngay</span>
+                            <span class="btn-icon">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                    <polyline points="12 5 19 12 12 19"></polyline>
+                                </svg>
+                            </span>
+                            <span class="spinner" id="btnSpinner"></span>
+                        </button>
+                    </div>
+
+                    <!-- Channel Options Toggle -->
+                    <div class="channel-selector">
+                        <span class="selector-label">Kênh nhận thông báo:</span>
+                        <div class="channel-options">
+                            <!-- <label class="channel-chip">
+                                <input type="radio" name="channel" value="telegram">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                    <path
+                                        d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.14-.07-.2-.08-.06-.19-.04-.27-.02-.12.02-1.96 1.25-5.54 3.67-.52.36-1 .53-1.42.52-.47-.01-1.37-.26-2.03-.48-.82-.27-1.47-.42-1.42-.88.03-.25.38-.51 1.07-.78 4.18-1.82 6.97-3.02 8.37-3.61 3.98-1.66 4.81-1.95 5.35-1.96.12 0 .38.03.55.17.14.12.18.28.2.45-.02.07-.02.26-.04.42z" />
+                                </svg>
+                                Telegram
+                            </label>
+
+                            <label class="channel-chip">
+                                <input type="radio" name="channel" value="discord">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                    <path
+                                        d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+                                </svg>
+                                Discord
+                            </label> -->
+
+                            <label class="channel-chip active">
+                                <input type="radio" name="channel" value="email" checked>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2">
+                                    <path
+                                        d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z">
+                                    </path>
+                                    <polyline points="22,6 12,13 2,6"></polyline>
+                                </svg>
+                                Email
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Additional Details Field (Shown dynamically when needed) -->
+                    <div class="config-input-box" id="configInputBox">
+                        <input type="text" id="destinationInput" placeholder="Nhập Email nhận thông báo ..."
+                            autocomplete="off">
+                    </div>
+                </form>
+
+                <!-- Live Test Result Modal/Card (Hidden by default) -->
+                <div id="resultCard" class="result-card hidden">
+                    <div class="result-header">
+                        <div class="domain-info">
+                            <span class="target-url" id="resTargetUrl">https://example.com</span>
+                            <span class="check-time" id="resCheckTime">Vừa xong</span>
+                        </div>
+                        <div id="resStatusBadge" class="status-badge status-up">
+                            <span class="badge-dot"></span>
+                            <span id="resStatusText">Đang hoạt động (UP)</span>
+                        </div>
+                    </div>
+
+                    <div class="metrics-grid">
+                        <div class="metric-item">
+                            <span class="metric-label">Trạng thái HTTP</span>
+                            <span class="metric-value" id="resCode">200 OK</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Tốc độ phản hồi</span>
+                            <span class="metric-value highlight-green" id="resPing">45 ms</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Tự động kiểm tra</span>
+                            <span class="metric-value">Mỗi 60 Giây</span>
+                        </div>
+                    </div>
+
+                    <div class="alert-confirm" id="alertConfirm">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2.5">
+                            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                        </svg>
+                        <span id="resConfirmMsg">Đã kích hoạt giám sát! Thông báo sự cố sẽ được gửi tức thì.</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <footer class="footer">
+            <p>&copy; 2026 Notify247 • Powered by <a href="https://github.com/khainam23" target="_blank"
+                    rel="noopener noreferrer">khainm23</a></p>
+        </footer>
+    </div>
+
+    <!-- Confirmation Modal for Skipping Notification Channel -->
+    <div id="confirmModal" class="modal-backdrop hidden">
+        <div class="modal-card">
+            <div class="modal-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z">
+                    </path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+            </div>
+            <h3 class="modal-title">Bỏ qua nhận cảnh báo?</h3>
+            <p class="modal-desc">
+                Bạn chưa nhập thông tin nhận cảnh báo (<span id="modalChannelName">Email</span>). Bạn có muốn
+                <strong>tiếp tục chỉ kiểm tra trạng thái</strong> mà không đăng ký nhận thông báo sự cố?
+            </p>
+            <div class="modal-actions">
+                <button type="button" id="modalAddChannelBtn" class="btn-modal btn-modal-secondary">
+                    Nhập kênh thông báo
+                </button>
+                <button type="button" id="modalSkipBtn" class="btn-modal btn-modal-primary">
+                    Bỏ qua & Kiểm tra ngay
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

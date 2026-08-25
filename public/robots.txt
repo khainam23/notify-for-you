@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://notify-for-you.examix.vn/sitemap.xml

@@ -38,7 +38,9 @@ const MIME_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".ico": "image/x-icon",
-    ".svg": "image/svg+xml"
+    ".svg": "image/svg+xml",
+    ".xml": "application/xml; charset=UTF-8",
+    ".txt": "text/plain; charset=UTF-8"
 };
 
 const server = http.createServer(async (req, res) => {

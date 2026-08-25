@@ -16,7 +16,7 @@ jobs:
 
       - name: Build Backend Image
         run: |
-          docker build -t notify-for-you:latest
+          docker build -t notify-for-you:latest .
 
       - name: Export Docker Images
         run: |

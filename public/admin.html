@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Quản lý Domain - NotifyForYou</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Segoe UI',Arial,sans-serif; background:#0b1020; color:#e5e7eb; min-height:100vh; padding:24px; }
+  .wrap { max-width:920px; margin:0 auto; }
+  h1 { font-size:22px; margin-bottom:4px; }
+  .sub { color:#94a3b8; font-size:14px; margin-bottom:24px; }
+  .card { background:#141b33; border:1px solid #24304f; border-radius:12px; padding:24px; }
+  input { width:100%; padding:12px 14px; border-radius:8px; border:1px solid #334155; background:#0b1020; color:#fff; font-size:15px; }
+  button { cursor:pointer; border:none; border-radius:8px; font-size:14px; font-weight:600; padding:10px 18px; }
+  .btn-primary { background:linear-gradient(135deg,#6366f1,#06b6d4); color:#fff; }
+  .btn-del { background:#dc2626; color:#fff; padding:7px 14px; font-size:13px; }
+  .btn-del:hover { background:#b91c1c; }
+  .row-top { display:flex; gap:12px; align-items:center; margin-bottom:18px; }
+  .row-top input { flex:1; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th,td { text-align:left; padding:10px 12px; border-bottom:1px solid #24304f; vertical-align:top; }
+  th { color:#94a3b8; font-weight:600; font-size:12px; text-transform:uppercase; }
+  .up { color:#22c55e; font-weight:600; }
+  .down { color:#ef4444; font-weight:600; }
+  .url { word-break:break-all; }
+  .chips { font-size:12px; color:#a5b4fc; }
+  .msg { margin-top:12px; font-size:14px; }
+  .err { color:#f87171; }
+  .ok { color:#34d399; }
+  .empty { color:#64748b; text-align:center; padding:32px; }
+  .hidden { display:none; }
+  a.back { color:#818cf8; font-size:13px; text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🔒 Quản lý Domain</h1>
+  <p class="sub">NotifyForYou • <a class="back" href="/">← Về trang chủ</a></p>
+
+  <!-- Màn hình đăng nhập -->
+  <div class="card" id="loginCard">
+    <label style="display:block;margin-bottom:8px;font-size:14px;color:#94a3b8">Nhập mật khẩu truy cập</label>
+    <div class="row-top">
+      <input type="password" id="pwInput" placeholder="Mật khẩu..." autocomplete="current-password">
+      <button class="btn-primary" id="loginBtn">Đăng nhập</button>
+    </div>
+    <div class="msg err hidden" id="loginErr">Sai mật khẩu, thử lại.</div>
+  </div>
+
+  <!-- Bảng quản lý -->
+  <div class="card hidden" id="panel">
+    <div class="row-top">
+      <div style="flex:1;font-size:14px;color:#94a3b8">Tổng: <b id="total">0</b> domain</div>
+      <button class="btn-primary" id="reloadBtn">↻ Tải lại</button>
+    </div>
+    <div id="tableWrap"></div>
+    <div class="msg" id="actionMsg"></div>
+  </div>
+</div>
+
+<script>
+const loginCard = document.getElementById("loginCard");
+const panel = document.getElementById("panel");
+const pwInput = document.getElementById("pwInput");
+const loginErr = document.getElementById("loginErr");
+const actionMsg = document.getElementById("actionMsg");
+
+function getPw() { return sessionStorage.getItem("nfy_admin_pw") || ""; }
+
+async function api(path, opts = {}) {
+  return fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "x-admin-password": getPw(), ...(opts.headers || {}) },
+  });
+}
+
+async function login() {
+  sessionStorage.setItem("nfy_admin_pw", pwInput.value);
+  const res = await api("/api/admin/monitors");
+  if (res.status === 401) {
+    loginErr.classList.remove("hidden");
+    sessionStorage.removeItem("nfy_admin_pw");
+    return;
+  }
+  loginErr.classList.add("hidden");
+  loginCard.classList.add("hidden");
+  panel.classList.remove("hidden");
+  render(await res.json());
+}
+
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c])); }
+
+function render(data) {
+  document.getElementById("total").textContent = data.total || 0;
+  const list = data.monitors || [];
+  const wrap = document.getElementById("tableWrap");
+  if (!list.length) { wrap.innerHTML = '<div class="empty">Chưa có domain nào được giám sát.</div>'; return; }
+  let rows = list.map(m => {
+    const emails = (m.channels || []).filter(c => c.type === "email").map(c => esc(c.destination)).join(", ") || "—";
+    const st = m.status === "UP" ? '<span class="up">UP</span>' : '<span class="down">DOWN</span>';
+    return `<tr>
+      <td class="url">${esc(m.url)}</td>
+      <td>${st}</td>
+      <td class="chips">${emails}</td>
+      <td>${esc(m.updatedAt || "")}</td>
+      <td><button class="btn-del" data-id="${m.id}" data-url="${esc(m.url)}">Xóa</button></td>
+    </tr>`;
+  }).join("");
+  wrap.innerHTML = `<table><thead><tr>
+    <th>Domain</th><th>Trạng thái</th><th>Email nhận</th><th>Cập nhật</th><th></th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+  wrap.querySelectorAll(".btn-del").forEach(b => b.addEventListener("click", () => del(b.dataset.id, b.dataset.url)));
+}
+
+async function del(id, url) {
+  if (!confirm(`Xóa domain "${url}"? Hành động này không thể hoàn tác.`)) return;
+  actionMsg.className = "msg";
+  actionMsg.textContent = "Đang xóa...";
+  const res = await api("/api/admin/delete", { method: "POST", body: JSON.stringify({ id: Number(id) }) });
+  if (!res.ok) { actionMsg.className = "msg err"; actionMsg.textContent = "Xóa thất bại."; return; }
+  actionMsg.className = "msg ok"; actionMsg.textContent = "Đã xóa.";
+  load();
+}
+
+async function load() {
+  const res = await api("/api/admin/monitors");
+  if (res.status === 401) { location.reload(); return; }
+  render(await res.json());
+}
+
+document.getElementById("loginBtn").addEventListener("click", login);
+pwInput.addEventListener("keydown", e => { if (e.key === "Enter") login(); });
+document.getElementById("reloadBtn").addEventListener("click", () => { actionMsg.textContent = ""; load(); });
+
+// Tự đăng nhập lại nếu còn mật khẩu trong session
+if (getPw()) login();
+</script>
+</body>
+</html>

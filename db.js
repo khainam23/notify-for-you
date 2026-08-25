@@ -226,6 +226,19 @@ function updateMonitorStatus(url, status, statusCode, ping) {
     });
 }
 
+/**
+ * Xóa 1 monitor theo id.
+ */
+function deleteMonitor(id) {
+    const db = getDbConnection();
+    return new Promise((resolve, reject) => {
+        db.run(`DELETE FROM monitors WHERE id = ?`, [id], function (err) {
+            if (err) return reject(err);
+            resolve(this.changes);
+        });
+    });
+}
+
 // Auto init table on import
 initDb().catch(() => {});
 
@@ -234,5 +247,6 @@ module.exports = {
     saveMonitor,
     getAllMonitors,
     updateMonitorStatus,
+    deleteMonitor,
     DB_PATH,
 };

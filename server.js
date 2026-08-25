@@ -22,12 +22,14 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { checkDomain, sendTelegram, sendDiscord, sendGmail } = require("./index");
-const { saveMonitor, getAllMonitors } = require("./db");
+const { saveMonitor, getAllMonitors, deleteMonitor } = require("./db");
 const { startMonitor } = require("./monitor");
 const { detectLang } = require("./geo");
 
 const PORT = process.env.PORT || 3002;
 const PUBLIC_DIR = path.join(__dirname, "public");
+// Mật khẩu vào trang quản lý (đổi qua env ADMIN_PASSWORD trên prod).
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "...";
 
 // MIME Types for static files
 const MIME_TYPES = {
@@ -147,6 +149,52 @@ const server = http.createServer(async (req, res) => {
             res.writeHead(500, { "Content-Type": "application/json" });
             return res.end(JSON.stringify({ error: err.message }));
         }
+    }
+
+
+    // ---- Admin APIs (yêu cầu mật khẩu qua header x-admin-password) ----
+    if (reqUrl.startsWith("/api/admin/")) {
+        if ((req.headers["x-admin-password"] || "") !== ADMIN_PASSWORD) {
+            res.writeHead(401, { "Content-Type": "application/json" });
+            return res.end(JSON.stringify({ error: "Sai mật khẩu" }));
+        }
+
+        // Danh sách monitor (kèm channels)
+        if (req.method === "GET" && reqUrl === "/api/admin/monitors") {
+            try {
+                const list = await getAllMonitors();
+                res.writeHead(200, { "Content-Type": "application/json" });
+                return res.end(JSON.stringify({ total: list.length, monitors: list }));
+            } catch (err) {
+                res.writeHead(500, { "Content-Type": "application/json" });
+                return res.end(JSON.stringify({ error: err.message }));
+            }
+        }
+
+        // Xóa monitor theo id
+        if (req.method === "POST" && reqUrl === "/api/admin/delete") {
+            let body = "";
+            req.on("data", (c) => { body += c.toString(); });
+            req.on("end", async () => {
+                try {
+                    const { id } = JSON.parse(body || "{}");
+                    if (!id) {
+                        res.writeHead(400, { "Content-Type": "application/json" });
+                        return res.end(JSON.stringify({ error: "Thiếu id" }));
+                    }
+                    const changes = await deleteMonitor(id);
+                    res.writeHead(200, { "Content-Type": "application/json" });
+                    return res.end(JSON.stringify({ deleted: changes }));
+                } catch (err) {
+                    res.writeHead(500, { "Content-Type": "application/json" });
+                    return res.end(JSON.stringify({ error: err.message }));
+                }
+            });
+            return;
+        }
+
+        res.writeHead(404, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "Not found" }));
     }
 
 

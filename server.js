@@ -23,6 +23,7 @@ const fs = require("fs");
 const path = require("path");
 const { checkDomain, sendTelegram, sendDiscord, sendGmail } = require("./index");
 const { saveMonitor, getAllMonitors } = require("./db");
+const { startMonitor } = require("./monitor");
 
 const PORT = process.env.PORT || 3002;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -168,4 +169,5 @@ server.listen(PORT, () => {
     console.log(`🚀 Server-2 Landing Page đang chạy tại:`);
     console.log(`👉 http://localhost:${PORT}`);
     console.log(`==================================================\n`);
+    startMonitor();
 });

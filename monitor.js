@@ -1,0 +1,140 @@
+const { checkDomain } = require("./index");
+const { getAllMonitors, updateMonitorStatus } = require("./db");
+const SMTP = require("./notification-providers/smtp");
+const { DOWN } = require("./util");
+
+const CHECK_INTERVAL = 60 * 1000; // 1 phút
+const RETRY_COUNT = 2;            // retry 2 lần
+const RETRY_DELAY = 10 * 1000;    // cách nhau 10s
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Check 1 domain, nếu DOWN thì retry RETRY_COUNT lần cách RETRY_DELAY.
+ * Chỉ trả về DOWN khi tất cả lần thử đều fail (lỗi thực sự).
+ */
+async function checkWithRetry(url) {
+    let result = await checkDomain(url);
+    if (result.status === "UP") return result;
+
+    for (let i = 1; i <= RETRY_COUNT; i++) {
+        console.log(`[Monitor] ${url} DOWN (${result.msg}). Retry ${i}/${RETRY_COUNT} sau ${RETRY_DELAY / 1000}s...`);
+        await sleep(RETRY_DELAY);
+        result = await checkDomain(url);
+        if (result.status === "UP") {
+            console.log(`[Monitor] ${url} phục hồi ở lần retry ${i}.`);
+            return result;
+        }
+    }
+    return result; // vẫn DOWN sau khi retry -> lỗi thực sự
+}
+
+async function runOnce() {
+    let monitors;
+    try {
+        monitors = await getAllMonitors();
+    } catch (e) {
+        console.error("[Monitor] Không đọc được danh sách monitor:", e.message);
+        return;
+    }
+
+    for (const m of monitors) {
+        const prevStatus = m.status;
+        const result = await checkWithRetry(m.url);
+
+        try {
+            await updateMonitorStatus(m.url, result.status, result.statusCode, result.ping);
+        } catch (e) {
+            console.error(`[Monitor] Update DB lỗi cho ${m.url}:`, e.message);
+        }
+
+        // Chỉ gửi thông báo khi CHUYỂN từ UP -> DOWN (lỗi thực sự, tránh spam mỗi phút)
+        if (result.status === "DOWN" && prevStatus !== "DOWN") {
+            await notifyEmail(m, result);
+        }
+    }
+}
+
+function buildEmailHtml(url, result) {
+    const when = new Date().toLocaleString("vi-VN");
+    return `
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#1f2937">
+  <div style="background:#dc2626;color:#fff;padding:20px 24px;border-radius:10px 10px 0 0">
+    <h2 style="margin:0;font-size:20px">🔴 Website đang gặp sự cố</h2>
+  </div>
+  <div style="border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 10px 10px">
+    <p>Hệ thống Notify247 phát hiện website của bạn <b>không truy cập được</b>:</p>
+    <table style="width:100%;border-collapse:collapse;font-size:14px">
+      <tr><td style="padding:6px 0;color:#6b7280">Website</td><td style="padding:6px 0"><b>${url}</b></td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">Trạng thái</td><td style="padding:6px 0;color:#dc2626"><b>DOWN</b></td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">Mã lỗi</td><td style="padding:6px 0">${result.statusCode || "N/A"}</td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">Chi tiết</td><td style="padding:6px 0">${result.msg}</td></tr>
+      <tr><td style="padding:6px 0;color:#6b7280">Thời gian</td><td style="padding:6px 0">${when}</td></tr>
+    </table>
+    <p style="font-size:12px;color:#9ca3af;margin-top:8px">Đã tự động thử lại ${RETRY_COUNT} lần cách ${RETRY_DELAY / 1000}s trước khi gửi cảnh báo này.</p>
+
+    <div style="margin-top:28px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:20px 24px">
+      <h3 style="margin:0 0 8px;color:#0369a1;font-size:16px">🚀 DevOps Pro by Examix</h3>
+      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+        Đừng để website "chết" âm thầm mất khách! <b>DevOps Pro</b> giúp bạn giám sát hạ tầng 24/7,
+        cảnh báo tức thì, tự động hóa CI/CD và tối ưu vận hành hệ thống chuyên nghiệp.
+      </p>
+      <a href="https://devopspro.examix.vn/"
+         style="display:inline-block;background:#0284c7;color:#fff;text-decoration:none;padding:10px 20px;border-radius:8px;font-size:14px;font-weight:bold">
+        Tìm hiểu dịch vụ →
+      </a>
+      <p style="margin:12px 0 0;font-size:12px;color:#6b7280">https://devopspro.examix.vn/</p>
+    </div>
+  </div>
+</div>`;
+}
+
+async function notifyEmail(monitor, result) {
+    const emailChannels = (monitor.channels || []).filter((c) => c.type === "email" && c.destination);
+    if (emailChannels.length === 0) return;
+
+    const user = process.env.GMAIL_USER || process.env.SMTP_USER;
+    const pass = process.env.GMAIL_PASS || process.env.SMTP_PASS;
+    if (!user || !pass) {
+        console.warn("[Monitor] Chưa cấu hình SMTP/Gmail credentials, bỏ qua gửi email.");
+        return;
+    }
+
+    const provider = new SMTP();
+    const html = buildEmailHtml(monitor.url, result);
+    // monitorJSON + heartbeatJSON để SMTP provider chạy nhánh templating và dùng customBody (HTML).
+    const monitorJSON = { name: monitor.url, url: monitor.url, type: "http" };
+    const heartbeatJSON = { status: DOWN, timezone: "Local", localDateTime: new Date().toLocaleString("vi-VN") };
+
+    for (const c of emailChannels) {
+        const notification = {
+            smtpHost: process.env.SMTP_HOST || "smtp.gmail.com",
+            smtpPort: parseInt(process.env.SMTP_PORT || "465"),
+            smtpSecure: process.env.SMTP_SECURE !== "false",
+            smtpUsername: user,
+            smtpPassword: pass,
+            smtpFrom: process.env.SMTP_FROM || user,
+            smtpTo: c.destination,
+            htmlBody: true,
+            customSubject: `🔴 [Notify247] Website ${monitor.url} đang gặp sự cố`,
+            customBody: html,
+        };
+        try {
+            await provider.send(notification, `Website ${monitor.url} DOWN - ${result.msg}`, monitorJSON, heartbeatJSON);
+            console.log(`[Monitor] Đã gửi email cảnh báo ${monitor.url} -> ${c.destination}`);
+        } catch (e) {
+            console.error(`[Monitor] Gửi email thất bại tới ${c.destination}:`, e.message);
+        }
+    }
+}
+
+function startMonitor() {
+    console.log(`[Monitor] Bắt đầu giám sát định kỳ mỗi ${CHECK_INTERVAL / 1000}s (retry ${RETRY_COUNT}x/${RETRY_DELAY / 1000}s).`);
+    // Chạy lần đầu sau 5s để server ổn định, sau đó lặp mỗi phút.
+    setTimeout(function loop() {
+        runOnce().catch((e) => console.error("[Monitor] runOnce lỗi:", e.message));
+        setTimeout(loop, CHECK_INTERVAL);
+    }, 5000);
+}
+
+module.exports = { startMonitor, runOnce, checkWithRetry };

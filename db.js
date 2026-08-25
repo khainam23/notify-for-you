@@ -202,6 +202,29 @@ function getAllMonitors() {
     });
 }
 
+/**
+ * Cập nhật nhanh trạng thái monitor sau mỗi lần check định kỳ (không đụng đến channels).
+ * @param {string} url
+ * @param {string} status - "UP" | "DOWN"
+ * @param {number|null} statusCode
+ * @param {number} ping
+ */
+function updateMonitorStatus(url, status, statusCode, ping) {
+    const db = getDbConnection();
+    return new Promise((resolve, reject) => {
+        const normalized = normalizeUrl(url);
+        const sql = `
+            UPDATE monitors
+            SET status = ?, status_code = ?, ping = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE url = ?;
+        `;
+        db.run(sql, [status || "UP", statusCode ?? null, ping || 0, normalized], function (err) {
+            if (err) return reject(err);
+            resolve(this.changes);
+        });
+    });
+}
+
 // Auto init table on import
 initDb().catch(() => {});
 
@@ -209,5 +232,6 @@ module.exports = {
     initDb,
     saveMonitor,
     getAllMonitors,
+    updateMonitorStatus,
     DB_PATH,
 };

@@ -50,18 +50,23 @@ function initDb() {
                 return reject(err);
             }
 
-            // Check PRAGMA table_info to ensure 'channels' column exists
+            // Migration: đảm bảo các cột cần thiết tồn tại (channels, down_since, alerted)
             db.all("PRAGMA table_info(monitors);", (pragmaErr, columns) => {
                 if (pragmaErr) return resolve(true);
-                const hasChannelsCol = (columns || []).some(c => c.name === "channels");
-                if (!hasChannelsCol) {
-                    db.run("ALTER TABLE monitors ADD COLUMN channels TEXT DEFAULT '[]';", (alterErr) => {
+                const names = (columns || []).map(c => c.name);
+                const toAdd = [];
+                if (!names.includes("channels")) toAdd.push("ADD COLUMN channels TEXT DEFAULT '[]'");
+                if (!names.includes("down_since")) toAdd.push("ADD COLUMN down_since INTEGER");
+                if (!names.includes("alerted")) toAdd.push("ADD COLUMN alerted INTEGER DEFAULT 0");
+
+                let pending = toAdd.length;
+                if (pending === 0) return resolve(true);
+                toAdd.forEach(clause => {
+                    db.run(`ALTER TABLE monitors ${clause};`, (alterErr) => {
                         if (alterErr) console.warn("[SQLite Migration Warning]", alterErr.message);
-                        resolve(true);
+                        if (--pending === 0) resolve(true);
                     });
-                } else {
-                    resolve(true);
-                }
+                });
             });
         });
     });
@@ -172,7 +177,7 @@ function saveMonitor(data) {
 function getAllMonitors() {
     const db = getDbConnection();
     return new Promise((resolve, reject) => {
-        const sql = `SELECT id, url, channels, status, status_code, ping, created_at, updated_at FROM monitors ORDER BY updated_at DESC;`;
+        const sql = `SELECT id, url, channels, status, status_code, ping, down_since, alerted, created_at, updated_at FROM monitors ORDER BY updated_at DESC;`;
         db.all(sql, [], (err, rows) => {
             if (err) {
                 console.error("[SQLite Error] Failed to fetch monitors:", err.message);
@@ -193,6 +198,8 @@ function getAllMonitors() {
                     status: r.status,
                     statusCode: r.status_code,
                     ping: r.ping,
+                    downSince: r.down_since || null,
+                    alerted: r.alerted ? 1 : 0,
                     createdAt: r.created_at,
                     updatedAt: r.updated_at
                 };
@@ -204,22 +211,25 @@ function getAllMonitors() {
 }
 
 /**
- * Cập nhật nhanh trạng thái monitor sau mỗi lần check định kỳ (không đụng đến channels).
+ * Cập nhật trạng thái monitor sau mỗi lần check định kỳ (không đụng đến channels).
  * @param {string} url
  * @param {string} status - "UP" | "DOWN"
  * @param {number|null} statusCode
  * @param {number} ping
+ * @param {object} [extra] - { downSince, alerted } để theo dõi thời gian down & đã cảnh báo chưa
  */
-function updateMonitorStatus(url, status, statusCode, ping) {
+function updateMonitorStatus(url, status, statusCode, ping, extra = {}) {
     const db = getDbConnection();
     return new Promise((resolve, reject) => {
         const normalized = normalizeUrl(url);
+        const downSince = extra.downSince === undefined ? null : extra.downSince;
+        const alerted = extra.alerted ? 1 : 0;
         const sql = `
             UPDATE monitors
-            SET status = ?, status_code = ?, ping = ?, updated_at = CURRENT_TIMESTAMP
+            SET status = ?, status_code = ?, ping = ?, down_since = ?, alerted = ?, updated_at = CURRENT_TIMESTAMP
             WHERE url = ?;
         `;
-        db.run(sql, [status || "UP", statusCode ?? null, ping || 0, normalized], function (err) {
+        db.run(sql, [status || "UP", statusCode ?? null, ping || 0, downSince, alerted, normalized], function (err) {
             if (err) return reject(err);
             resolve(this.changes);
         });

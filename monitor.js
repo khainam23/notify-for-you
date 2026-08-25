@@ -6,23 +6,27 @@ const { DOWN } = require("./util");
 const CHECK_INTERVAL = 60 * 1000; // 1 phút
 const RETRY_COUNT = 2;            // retry 2 lần
 const RETRY_DELAY = 10 * 1000;    // cách nhau 10s
+const DOWN_THRESHOLD = 3 * 60 * 1000; // phải DOWN liên tục >= 3 phút mới gửi mail
+// Mã "bị web chặn" (site vẫn sống, chỉ chặn checker) -> KHÔNG coi là down, không cảnh báo.
+const BLOCKED_CODES = new Set([401, 403, 429, 451]);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Check 1 domain, nếu DOWN thì retry RETRY_COUNT lần cách RETRY_DELAY.
  * Chỉ trả về DOWN khi tất cả lần thử đều fail (lỗi thực sự).
+ * Nếu là mã bị chặn (403...) thì coi như KHÔNG down (site vẫn sống), không retry.
  */
 async function checkWithRetry(url) {
     let result = await checkDomain(url);
-    if (result.status === "UP") return result;
+    if (result.status === "UP" || BLOCKED_CODES.has(result.statusCode)) return result;
 
     for (let i = 1; i <= RETRY_COUNT; i++) {
         console.log(`[Monitor] ${url} DOWN (${result.msg}). Retry ${i}/${RETRY_COUNT} sau ${RETRY_DELAY / 1000}s...`);
         await sleep(RETRY_DELAY);
         result = await checkDomain(url);
-        if (result.status === "UP") {
-            console.log(`[Monitor] ${url} phục hồi ở lần retry ${i}.`);
+        if (result.status === "UP" || BLOCKED_CODES.has(result.statusCode)) {
+            console.log(`[Monitor] ${url} phục hồi/không tính down ở lần retry ${i}.`);
             return result;
         }
     }
@@ -38,19 +42,49 @@ async function runOnce() {
         return;
     }
 
+    const now = Date.now();
+
     for (const m of monitors) {
-        const prevStatus = m.status;
         const result = await checkWithRetry(m.url);
 
+        // Site bị chặn (403...) -> coi như đang sống, không cảnh báo. Giữ trạng thái UP, reset bộ đếm.
+        const isBlocked = BLOCKED_CODES.has(result.statusCode);
+        const isDown = result.status === "DOWN" && !isBlocked;
+
+        if (!isDown) {
+            // UP (hoặc bị chặn): reset mốc down + cờ đã cảnh báo
+            try {
+                await updateMonitorStatus(m.url, isBlocked ? "UP" : result.status, result.statusCode, result.ping, {
+                    downSince: null,
+                    alerted: 0,
+                });
+            } catch (e) {
+                console.error(`[Monitor] Update DB lỗi cho ${m.url}:`, e.message);
+            }
+            continue;
+        }
+
+        // isDown = true: bắt đầu/tiếp tục đếm thời gian down
+        const downSince = m.downSince || now;      // lần đầu down -> ghi mốc bây giờ
+        const downFor = now - downSince;
+        const alreadyAlerted = m.alerted === 1;
+        // Đủ 3 phút down liên tục & chưa gửi -> gửi đúng 1 lần
+        const shouldAlert = downFor >= DOWN_THRESHOLD && !alreadyAlerted;
+
         try {
-            await updateMonitorStatus(m.url, result.status, result.statusCode, result.ping);
+            await updateMonitorStatus(m.url, "DOWN", result.statusCode, result.ping, {
+                downSince,
+                alerted: alreadyAlerted || shouldAlert ? 1 : 0,
+            });
         } catch (e) {
             console.error(`[Monitor] Update DB lỗi cho ${m.url}:`, e.message);
         }
 
-        // Chỉ gửi thông báo khi CHUYỂN từ UP -> DOWN (lỗi thực sự, tránh spam mỗi phút)
-        if (result.status === "DOWN" && prevStatus !== "DOWN") {
+        if (shouldAlert) {
+            console.log(`[Monitor] ${m.url} DOWN liên tục ${Math.round(downFor / 1000)}s -> gửi cảnh báo.`);
             await notifyEmail(m, result);
+        } else if (!alreadyAlerted) {
+            console.log(`[Monitor] ${m.url} DOWN ${Math.round(downFor / 1000)}s (chờ đủ ${DOWN_THRESHOLD / 1000}s mới báo).`);
         }
     }
 }

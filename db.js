@@ -57,6 +57,7 @@ function initDb() {
                 const toAdd = [];
                 if (!names.includes("channels")) toAdd.push("ADD COLUMN channels TEXT DEFAULT '[]'");
                 if (!names.includes("down_since")) toAdd.push("ADD COLUMN down_since INTEGER");
+                if (!names.includes("up_since")) toAdd.push("ADD COLUMN up_since INTEGER");
                 if (!names.includes("alerted")) toAdd.push("ADD COLUMN alerted INTEGER DEFAULT 0");
 
                 let pending = toAdd.length;
@@ -177,7 +178,7 @@ function saveMonitor(data) {
 function getAllMonitors() {
     const db = getDbConnection();
     return new Promise((resolve, reject) => {
-        const sql = `SELECT id, url, channels, status, status_code, ping, down_since, alerted, created_at, updated_at FROM monitors ORDER BY updated_at DESC;`;
+        const sql = `SELECT id, url, channels, status, status_code, ping, down_since, up_since, alerted, created_at, updated_at FROM monitors ORDER BY updated_at DESC;`;
         db.all(sql, [], (err, rows) => {
             if (err) {
                 console.error("[SQLite Error] Failed to fetch monitors:", err.message);
@@ -199,6 +200,7 @@ function getAllMonitors() {
                     statusCode: r.status_code,
                     ping: r.ping,
                     downSince: r.down_since || null,
+                    upSince: r.up_since || null,
                     alerted: r.alerted ? 1 : 0,
                     createdAt: r.created_at,
                     updatedAt: r.updated_at
@@ -223,13 +225,14 @@ function updateMonitorStatus(url, status, statusCode, ping, extra = {}) {
     return new Promise((resolve, reject) => {
         const normalized = normalizeUrl(url);
         const downSince = extra.downSince === undefined ? null : extra.downSince;
+        const upSince = extra.upSince === undefined ? null : extra.upSince;
         const alerted = extra.alerted ? 1 : 0;
         const sql = `
             UPDATE monitors
-            SET status = ?, status_code = ?, ping = ?, down_since = ?, alerted = ?, updated_at = CURRENT_TIMESTAMP
+            SET status = ?, status_code = ?, ping = ?, down_since = ?, up_since = ?, alerted = ?, updated_at = CURRENT_TIMESTAMP
             WHERE url = ?;
         `;
-        db.run(sql, [status || "UP", statusCode ?? null, ping || 0, downSince, alerted, normalized], function (err) {
+        db.run(sql, [status || "UP", statusCode ?? null, ping || 0, downSince, upSince, alerted, normalized], function (err) {
             if (err) return reject(err);
             resolve(this.changes);
         });

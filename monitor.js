@@ -3,10 +3,11 @@ const { getAllMonitors, updateMonitorStatus } = require("./db");
 const SMTP = require("./notification-providers/smtp");
 const { DOWN } = require("./util");
 
-const CHECK_INTERVAL = 60 * 1000; // 1 phút
-const RETRY_COUNT = 2;            // retry 2 lần
-const RETRY_DELAY = 10 * 1000;    // cách nhau 10s
-const DOWN_THRESHOLD = 3 * 60 * 1000; // phải DOWN liên tục >= 3 phút mới gửi mail
+const CHECK_INTERVAL = Number(process.env.CHECK_INTERVAL_MS) || 60 * 1000; // 1 phút
+const RETRY_COUNT = Number(process.env.RETRY_COUNT) || 2;                  // retry 2 lần
+const RETRY_DELAY = Number(process.env.RETRY_DELAY_MS) || 10 * 1000;       // cách nhau 10s
+const DOWN_THRESHOLD = Number(process.env.DOWN_THRESHOLD_MS) || 3 * 60 * 1000; // DOWN liên tục >= 3 phút mới gửi mail
+const UP_STABLE = Number(process.env.UP_STABLE_MS) || 5 * 60 * 1000;       // sau khi đã báo, phải UP ổn định >= 5 phút mới reset
 // Mã "bị web chặn" (site vẫn sống, chỉ chặn checker) -> KHÔNG coi là down, không cảnh báo.
 const BLOCKED_CODES = new Set([401, 403, 429, 451]);
 
@@ -47,45 +48,67 @@ async function runOnce() {
     for (const m of monitors) {
         const result = await checkWithRetry(m.url);
 
-        // Site bị chặn (403...) -> coi như đang sống, không cảnh báo. Giữ trạng thái UP, reset bộ đếm.
+        // Site bị chặn (403...) -> coi như đang sống, KHÔNG cảnh báo và cũng KHÔNG tính là UP ổn định.
         const isBlocked = BLOCKED_CODES.has(result.statusCode);
         const isDown = result.status === "DOWN" && !isBlocked;
+        const alerted = m.alerted === 1;
 
-        if (!isDown) {
-            // UP (hoặc bị chặn): reset mốc down + cờ đã cảnh báo
-            try {
-                await updateMonitorStatus(m.url, isBlocked ? "UP" : result.status, result.statusCode, result.ping, {
-                    downSince: null,
-                    alerted: 0,
-                });
-            } catch (e) {
-                console.error(`[Monitor] Update DB lỗi cho ${m.url}:`, e.message);
+        // ---- Nhánh UP thật (không phải bị chặn) ----
+        if (result.status === "UP" && !isBlocked) {
+            if (!alerted) {
+                // Chưa từng báo -> chỉ cần đảm bảo trạng thái UP sạch sẽ
+                await safeUpdate(m.url, "UP", result, { downSince: null, upSince: null, alerted: 0 });
+                continue;
+            }
+            // Đã báo down trước đó: đang trong giai đoạn chờ UP ổn định 5 phút
+            const upSince = m.upSince || now;         // lần đầu UP lại -> ghi mốc
+            if (now - upSince >= UP_STABLE) {
+                // UP ổn định đủ lâu -> reset hẳn, lần sau down mới lại được báo
+                console.log(`[Monitor] ${m.url} UP ổn định ${Math.round((now - upSince) / 1000)}s -> reset cảnh báo.`);
+                await safeUpdate(m.url, "UP", result, { downSince: null, upSince: null, alerted: 0 });
+            } else {
+                // Vẫn giữ cờ alerted (chưa reset) để không báo lại nếu nó rớt tiếp
+                await safeUpdate(m.url, "UP", result, { downSince: null, upSince, alerted: 1 });
             }
             continue;
         }
 
-        // isDown = true: bắt đầu/tiếp tục đếm thời gian down
+        // ---- Nhánh bị chặn (403...) -> giữ nguyên trạng thái, không đụng cờ ----
+        if (isBlocked) {
+            // Không tính UP ổn định (upSince về null để nếu đang chờ hồi phục thì phải UP thật mới tính),
+            // giữ nguyên downSince & alerted như cũ.
+            await safeUpdate(m.url, "UP", result, { downSince: m.downSince, upSince: null, alerted: alerted ? 1 : 0 });
+            continue;
+        }
+
+        // ---- Nhánh DOWN thật ----
+        // Nếu đã báo rồi thì im lặng cho tới khi UP ổn định 5' (xử lý ở nhánh UP), reset mốc up.
+        if (alerted) {
+            await safeUpdate(m.url, "DOWN", result, { downSince: m.downSince || now, upSince: null, alerted: 1 });
+            continue;
+        }
+
+        // Chưa báo: đếm thời gian down liên tục
         const downSince = m.downSince || now;      // lần đầu down -> ghi mốc bây giờ
         const downFor = now - downSince;
-        const alreadyAlerted = m.alerted === 1;
-        // Đủ 3 phút down liên tục & chưa gửi -> gửi đúng 1 lần
-        const shouldAlert = downFor >= DOWN_THRESHOLD && !alreadyAlerted;
+        const shouldAlert = downFor >= DOWN_THRESHOLD;
 
-        try {
-            await updateMonitorStatus(m.url, "DOWN", result.statusCode, result.ping, {
-                downSince,
-                alerted: alreadyAlerted || shouldAlert ? 1 : 0,
-            });
-        } catch (e) {
-            console.error(`[Monitor] Update DB lỗi cho ${m.url}:`, e.message);
-        }
+        await safeUpdate(m.url, "DOWN", result, { downSince, upSince: null, alerted: shouldAlert ? 1 : 0 });
 
         if (shouldAlert) {
-            console.log(`[Monitor] ${m.url} DOWN liên tục ${Math.round(downFor / 1000)}s -> gửi cảnh báo.`);
+            console.log(`[Monitor] ${m.url} DOWN liên tục ${Math.round(downFor / 1000)}s -> gửi cảnh báo (1 lần).`);
             await notifyEmail(m, result);
-        } else if (!alreadyAlerted) {
+        } else {
             console.log(`[Monitor] ${m.url} DOWN ${Math.round(downFor / 1000)}s (chờ đủ ${DOWN_THRESHOLD / 1000}s mới báo).`);
         }
+    }
+}
+
+async function safeUpdate(url, status, result, extra) {
+    try {
+        await updateMonitorStatus(url, status, result.statusCode, result.ping, extra);
+    } catch (e) {
+        console.error(`[Monitor] Update DB lỗi cho ${url}:`, e.message);
     }
 }
 

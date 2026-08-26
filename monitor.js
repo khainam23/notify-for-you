@@ -20,13 +20,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  */
 async function checkWithRetry(url) {
     let result = await checkDomain(url);
-    if (result.status === "UP" || BLOCKED_CODES.has(result.statusCode)) return result;
+    // UP, bị chặn (403...), hoặc ERROR (lỗi code/hệ thống của mình) -> không coi là down, không retry.
+    if (result.status === "UP" || result.status === "ERROR" || BLOCKED_CODES.has(result.statusCode)) return result;
 
     for (let i = 1; i <= RETRY_COUNT; i++) {
         console.log(`[Monitor] ${url} DOWN (${result.msg}). Retry ${i}/${RETRY_COUNT} sau ${RETRY_DELAY / 1000}s...`);
         await sleep(RETRY_DELAY);
         result = await checkDomain(url);
-        if (result.status === "UP" || BLOCKED_CODES.has(result.statusCode)) {
+        if (result.status === "UP" || result.status === "ERROR" || BLOCKED_CODES.has(result.statusCode)) {
             console.log(`[Monitor] ${url} phục hồi/không tính down ở lần retry ${i}.`);
             return result;
         }
@@ -47,6 +48,12 @@ async function runOnce() {
 
     for (const m of monitors) {
         const result = await checkWithRetry(m.url);
+
+        // Lỗi code/hệ thống của mình (không phải site sập) -> bỏ qua hoàn toàn: không đụng cờ, không gửi mail.
+        if (result.status === "ERROR") {
+            console.warn(`[Monitor] ${m.url} lỗi hệ thống khi kiểm tra (bỏ qua, không cảnh báo): ${result.msg}`);
+            continue;
+        }
 
         // Site bị chặn (403...) -> coi như đang sống, KHÔNG cảnh báo và cũng KHÔNG tính là UP ổn định.
         const isBlocked = BLOCKED_CODES.has(result.statusCode);

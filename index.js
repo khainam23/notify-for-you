@@ -88,16 +88,38 @@ async function checkDomain(url, options = {}) {
     } catch (err) {
         const ping = Date.now() - startTime;
         let msg = err.message;
-        let statusCode = null;
 
         if (err.response) {
-            statusCode = err.response.status;
-            msg = `${err.response.status} - ${err.response.statusText || err.message}`;
+            const statusCode = err.response.status;
+            msg = `${statusCode} - ${err.response.statusText || err.message}`;
+
+            // Server VẪN trả mã thành công (2xx/3xx) — chỉ là kết nối chậm/ngắt giữa chừng.
+            // Đây KHÔNG phải lỗi site sập, nên coi là UP để không báo động giả.
+            if (statusCode >= 200 && statusCode < 400) {
+                return {
+                    status: "UP",
+                    statusCode,
+                    statusText: err.response.statusText,
+                    msg: `${statusCode} - ${err.response.statusText || "OK"}`,
+                    ping,
+                };
+            }
+
+            // Có phản hồi HTTP với mã lỗi (4xx/5xx) -> lỗi HTTP thật -> DOWN (được phép gửi mail).
+            return {
+                status: "DOWN",
+                statusCode,
+                error: msg,
+                msg,
+                ping,
+            };
         }
 
+        // KHÔNG có phản hồi HTTP: lỗi mạng (timeout, DNS fail, connection refused...) HOẶC lỗi code.
+        // Theo yêu cầu: chỉ cảnh báo khi có lỗi HTTP -> các trường hợp này KHÔNG gửi mail.
         return {
-            status: "DOWN",
-            statusCode,
+            status: "ERROR",
+            statusCode: null,
             error: msg,
             msg,
             ping,
